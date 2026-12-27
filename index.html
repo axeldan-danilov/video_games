@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Видео-игра с мини-играми</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff; font-family: Arial, sans-serif; }
+
+    #player-area { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
+    video, audio { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+    video { display: block; }
+
+    #start-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 10; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px; }
+    #start-btn { padding: 16px 32px; font-size: 24px; background: #fff; color: #000; border: none; cursor: pointer; border-radius: 8px; }
+
+    #loading-msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5; font-size: 18px; opacity: 0.8; pointer-events: none; }
+
+    #choice-menu { position: absolute; bottom: 60px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; gap: 20px; }
+    .choice-btn { padding: 12px 24px; font-size: 18px; background: rgba(255,255,255,0.2); color: #fff; border: 1px solid #fff; cursor: pointer; border-radius: 6px; min-width: 140px; text-align: center; }
+    .choice-btn:hover { background: rgba(255,255,255,0.4); }
+
+    #skip-btn { position: absolute; right: 20px; bottom: 20px; z-index: 6; padding: 10px 20px; font-size: 16px; background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; cursor: pointer; border-radius: 6px; display: none; }
+    #fullscreen-btn { position: absolute; left: 20px; bottom: 20px; z-index: 6; padding: 10px 20px; font-size: 16px; background: rgba(0,0,0,0.7); color: #fff; border: 1px solid #fff; cursor: pointer; border-radius: 6px; }
+
+    #end-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 20; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 40px; }
+    #restart-btn { margin-top: 20px; padding: 12px 24px; font-size: 18px; background: #fff; color: #000; border: none; cursor: pointer; border-radius: 6px; }
+
+    /* --- ОКНО МИНИ-ИГРЫ --- */
+    #minigame-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); z-index: 30; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+    #mg-header { text-align: center; margin-bottom: 20px; }
+    #mg-title { font-size: 28px; margin-bottom: 10px; }
+    #mg-info { font-size: 18px; opacity: 0.8; }
+    #mg-score { font-size: 22px; color: #4CAF50; margin-top: 8px; }
+    #mg-arena { position: relative; width: 600px; height: 400px; background: #1a1a2e; border: 2px solid #444; border-radius: 12px; overflow: hidden; }
+    #mg-timer-bar { position: absolute; bottom: 0; left: 0; height: 6px; width: 100%; background: #4CAF50; transition: width 0.1s linear; }
+    #mg-result { display: none; text-align: center; margin-top: 20px; }
+    #mg-result-text { font-size: 24px; margin-bottom: 16px; }
+    #mg-continue-btn { padding: 12px 32px; font-size: 20px; background: #fff; color: #000; border: none; cursor: pointer; border-radius: 8px; }
+
+    /* Игровые элементы */
+    .mg-target { position: absolute; width: 50px; height: 50px; border-radius: 50%; background: #e74c3c; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px; color: #fff; user-select: none; animation: mg-pop 0.2s ease; }
+    @keyframes mg-pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+    .mg-card { position: absolute; width: 70px; height: 70px; background: #2a2a4e; border: 2px solid #555; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 28px; user-select: none; transition: background 0.2s; }
+    .mg-card:hover { background: #3a3a5e; }
+    .mg-card.flipped { background: #fff; color: #000; }
+    .mg-card.matched { background: #4CAF50; color: #fff; cursor: default; }
+  </style>
+</head>
+<body>
+
+  <div id="player-area">
+    <video id="main-video" muted playsinline></video>
+    <audio id="main-audio"></audio>
+    <div id="loading-msg">Загрузка...</div>
+    <button id="skip-btn">Пропустить</button>
+    <button id="fullscreen-btn">На весь экран</button>
+  </div>
+
+  <div id="start-screen">
+    <h1>Видео-игра: древо событий</h1>
+    <p>Нажмите, чтобы начать</p>
+    <button id="start-btn">Начать игру</button>
+  </div>
+
+  <div id="choice-menu"></div>
+
+  <div id="minigame-overlay">
+    <div id="mg-header">
+      <div id="mg-title">Мини-игра</div>
+      <div id="mg-info"></div>
+      <div id="mg-score"></div>
+    </div>
+    <div id="mg-arena">
+      <div id="mg-timer-bar"></div>
+    </div>
+    <div id="mg-result">
+      <div id="mg-result-text"></div>
+      <button id="mg-continue-btn">Продолжить</button>
+    </div>
+  </div>
+
+  <div id="end-screen" style="display:none">
+    <h2>Конец</h2>
+    <p>Спасибо за игру!</p>
+    <button id="restart-btn">Заново</button>
+  </div>
+
+  <script>
+    // ============================================================
+    //  РЕЕСТР МИНИ-ИГР
+    //  Каждая игра — объект с полями:
+    //    name        — отображаемое название
+    //    description — инструкция для игрока
+    //    useTimer   — нужна ли общая полоса таймера
+    //    init(container, config, callbacks) → возвращает { start, destroy }
+    //      container — #mg-arena (div для рисования)
+    //      config    — параметры из TREE (winThreshold, duration, и т.д.)
+    //      callbacks — { onScore(score), onFinish(won) }
+    // ============================================================
+
+    const MINI_GAMES = {};
+
+    // --- Игра 1: «Лови цели» ---
+    MINI_GAMES.targets = {
+      name: 'Лови цели',
+      description: 'Нажимай на красные кружки как можно быстрее!',
+      useTimer: true,
+
+      init(container, config, callbacks) {
+        let score = 0;
+        let active = true;
+        let spawnTimer = null;
+        const spawnInterval = config.spawnInterval || 700;
+        const targetLife = config.targetLife || 1500;
+
+        function spawn() {
+          if (!active) return;
+          const t = document.createElement('div');
+          t.className = 'mg-target';
+          t.textContent = '●';
+          const w = container.clientWidth, h = container.clientHeight;
+          t.style.left = (Math.random() * (w - 54) + 2) + 'px';
+          t.style.top = (Math.random() * (h - 60) + 2) + 'px';
+          t.addEventListener('click', () => {
+            score++;
+            callbacks.onScore(score);
+            t.remove();
+          });
+          container.appendChild(t);
+          setTimeout(() => { if (t.parentNode) t.remove(); }, targetLife);
+        }
+
+        return {
+          start() {
+            spawn();
+            spawnTimer = setInterval(spawn, spawnInterval);
+          },
+          destroy() {
+            active = false;
+            clearInterval(spawnTimer);
+            container.querySelectorAll('.mg-target').forEach(el => el.remove());
+          }
+        };
+      }
+    };
+
+    // --- Игра 2: «Найди пары» (мемори) ---
+    MINI_GAMES.memory = {
+      name: 'Найди пары',
+      description: 'Найди все пары одинаковых карточек!',
+      useTimer: true,
+
+      init(container, config, callbacks) {
+        const emojis = config.emojis || ['🍎', '🍌', '🍇', '🍒', '🍓', '🟡'];
+        const pairs = config.pairs || 6;
+        const cards = [...emojis.slice(0, pairs), ...emojis.slice(0, pairs)]
+          .sort(() => Math.random() - 0.5);
+
+        let flipped = [];
+        let matched = 0;
+        let score = 0;
+        let attempts = 0;
+        let active = true;
+        const maxAttempts = config.maxAttempts || pairs * 3;
+        const cols = config.cols || 4;
+
+        cards.forEach((emoji, i) => {
+          const card = document.createElement('div');
+          card.className = 'mg-card';
+          card.dataset.emoji = emoji;
+          card.style.left = ((i % cols) * 80 + 10) + 'px';
+          card.style.top = (Math.floor(i / cols) * 80 + 10) + 'px';
+          card.addEventListener('click', () => {
+            if (!active || card.classList.contains('flipped') || card.classList.contains('matched')) return;
+            if (flipped.length >= 2) return;
+
+            card.classList.add('flipped');
+            card.textContent = card.dataset.emoji;
+            flipped.push(card);
+
+            if (flipped.length === 2) {
+              attempts++;
+              const [a, b] = flipped;
+              if (a.dataset.emoji === b.dataset.emoji) {
+                a.classList.add('matched');
+                b.classList.add('matched');
+                matched++;
+                score++;
+                callbacks.onScore(score);
+                flipped = [];
+                if (matched === pairs) {
+                  active = false;
+                  callbacks.onFinish(true);
+                }
+              } else {
+                setTimeout(() => {
+                  a.classList.remove('flipped');
+                  b.classList.remove('flipped');
+                  a.textContent = '';
+                  b.textContent = '';
+                  flipped = [];
+                  if (attempts >= maxAttempts) {
+                    active = false;
+                    callbacks.onFinish(false);
+                  }
+                }, 600);
+              }
+            }
+          });
+          container.appendChild(card);
+        });
+
+        return {
+          start() { /* карты уже на месте, ничего дополнительно не нужно */ },
+          destroy() {
+            active = false;
+            container.querySelectorAll('.mg-card').forEach(el => el.remove());
+          }
+        };
+      }
+    };
+
+    // ============================================================
+    //  ДВИЖОК МИНИ-ИГР — общая обёртка
+    // ============================================================
+
+    const mgOverlay = document.getElementById('minigame-overlay');
+    const mgArena = document.getElementById('mg-arena');
+    const mgTitleEl = document.getElementById('mg-title');
+    const mgInfoEl = document.getElementById('mg-info');
+    const mgScoreEl = document.getElementById('mg-score');
+    const mgTimerBar = document.getElementById('mg-timer-bar');
+    const mgResult = document.getElementById('mg-result');
+    const mgResultText = document.getElementById('mg-result-text');
+    const mgContinueBtn = document.getElementById('mg-continue-btn');
+
+    let mgActiveInstance = null;
+    let mgTimer = null;
+
+    function startMiniGame(node) {
+      const mg = node.miniGame;
+      const gameDef = MINI_GAMES[mg.type];
+
+      if (!gameDef) {
+        console.error('Неизвестный тип мини-игры:', mg.type);
+        showChoiceMenu(node, null);
+        return;
+      }
+
+      // Очистка арены
+      mgArena.querySelectorAll('*').forEach(el => {
+        if (el.id !== 'mg-timer-bar') el.remove();
+      });
+      mgResult.style.display = 'none';
+      mgScoreEl.textContent = '';
+      mgTitleEl.textContent = gameDef.name;
+      mgInfoEl.textContent = gameDef.description;
+
+      // Таймер
+      if (gameDef.useTimer && mg.duration) {
+        let timeLeft = mg.duration;
+        mgTimerBar.style.display = 'block';
+        mgTimerBar.style.width = '100%';
+        mgTimerBar.style.background = '#4CAF50';
+
+        mgTimer = setInterval(() => {
+          timeLeft -= 0.1;
+          mgTimerBar.style.width = (timeLeft / mg.duration * 100) + '%';
+          if (timeLeft <= 3) mgTimerBar.style.background = '#e74c3c';
+          if (timeLeft <= 0) {
+            clearInterval(mgTimer);
+            if (mgActiveInstance) mgActiveInstance.destroy();
+            finishMiniGame(node, false);
+          }
+        }, 100);
+      } else {
+        mgTimerBar.style.display = 'none';
+      }
+
+      show(mgOverlay);
+
+      // Запуск игры
+      mgActiveInstance = gameDef.init(mgArena, mg, {
+        onScore(score) {
+          mgScoreEl.textContent = 'Очки: ' + score;
+        },
+        onFinish(won) {
+          if (mgTimer) clearInterval(mgTimer);
+          if (mgActiveInstance) mgActiveInstance.destroy();
+          finishMiniGame(node, won);
+        }
+      });
+      mgActiveInstance.start();
+    }
+
+    function finishMiniGame(node, won) {
+      mgActiveInstance = null;
+      if (mgTimer) { clearInterval(mgTimer); mgTimer = null; }
+
+      mgResultText.textContent = won
+        ? 'Победа! ' + (mgScoreEl.textContent || '')
+        : 'Не вышло. ' + (mgScoreEl.textContent || '');
+      mgResultText.style.color = won ? '#4CAF50' : '#e74c3c';
+      mgResult.style.display = 'block';
+
+      const mg = node.miniGame;
+      mgContinueBtn.onclick = () => {
+        hide(mgOverlay);
+        stopAllFloatingAudio();
+        const choiceIndex = won ? mg.winChoice : mg.loseChoice;
+        const choice = node.choices[choiceIndex];
+        currentNodeKey = choice.next;
+        show(loadingMsg);
+        playNode(currentNodeKey);
+      };
+    }
+
+    // ============================================================
+    //  ДЕРЕВО СЦЕН
+    //  miniGame: { type, winThreshold, winChoice, loseChoice, duration, ... }
+    // ============================================================
+
+    const TREE = {
+      root: {
+        videos: [
+            { src: 'videos/root_00.mp4', audio: 'audio/root_00.mp3', audioToComplete: true, audioVolume: 0.2 },
+            { src: 'videos/root_01.mp4', audio: 'audio/root_01.m4a', audioToComplete: true },
+            { src: 'videos/root_02.mp4', audio: null },
+            { src: 'videos/root_03.mp4', audio: null },
+            { src: 'videos/root_04.mp4', audio: null },
+        ],
+        miniGame: {
+          type: 'targets',
+          winThreshold: 5,
+          winChoice: 0,
+          loseChoice: 1,
+          duration: 10,
+          spawnInterval: 700,
+          targetLife: 1500
+        },
+        choices: [
+          { text: 'Остаться дома', next: 'left' },
+          { text: 'Отпроситься у родителей', next: 'right' }
+        ],
+        title: 'Выберите путь'
+      },
+      left: {
+        videos: [
+          { src: 'videos/left_01.mp4', audio: null },
+        ],
+        choices: [
+          { text: 'один', next: 'end_1' },
+          { text: 'два', next: 'end_2' }
+        ],
+        title: 'Что дальше?'
+      },
+      right: {
+        videos: [
+          { src: 'videos/right_01.mp4', audio: 'audio/right_01.mp3' },
+          { src: 'videos/right_02.mp4', audio: 'audio/right_02.mp3' },
+          { src: 'videos/right_03.mp4', audio: 'audio/right_03.mp3' }
+        ],
+        miniGame: {
+          type: 'memory',
+          winThreshold: 6,
+          winChoice: 0,
+          loseChoice: 1,
+          duration: 30,
+          pairs: 6,
+          cols: 4,
+          maxAttempts: 12
+        },
+        choices: [
+          { text: 'Ты еще маленькая', next: 'end_3' },
+          { text: 'Пусть идет с подружками', next: 'end_4' }
+        ],
+        title: 'Что ответили родители?'
+      },
+      end_1: { videos: [{ src: 'videos/end_1.mp4', audio: null }], choices: [] },
+      end_2: { videos: [{ src: 'videos/end_2.mp4', audio: null }], choices: [] },
+      end_3: { videos: [{ src: 'videos/end_3.mp4', audio: null }], choices: [] },
+      end_4: { 
+        videos: [
+          { src: 'videos/end_4_01.mp4', audio: null },
+          { src: 'videos/end_4_02.mp4', audio: null },
+          { src: 'videos/end_4_03.mp4', audio: null },
+          { src: 'videos/end_4_04.mp4', audio: null },
+          { src: 'videos/end_4_05.mp4', audio: null },
+          { src: 'videos/end_4_06.mp4', audio: null },
+          { src: 'videos/end_4_07.mp4', audio: null },
+          { src: 'videos/end_4_08.mp4', audio: null },
+          { src: 'videos/end_4_09.mp4', audio: null },
+          { src: 'videos/end_4_10.mp4', audio: null }
+        ], 
+        choices: [
+          { text: 'Искать дорогу домой', next: 'end_4_1' },
+          { text: 'Зайти в избушку', next: 'end_4_2' }
+        ],
+        title: 'Стоит ли заходить в избушку в лесу?' 
+      },
+      end_4_2: { 
+        videos: [
+          { src: 'videos/end_4_2_01.mp4', audio: null },
+          { src: 'videos/end_4_2_02.mp4', audio: null },
+          { src: 'videos/end_4_2_03.mp4', audio: null },
+          { src: 'videos/end_4_2_04.mp4', audio: null },
+          { src: 'videos/end_4_2_05.mp4', audio: null },
+          { src: 'videos/end_4_2_06.mp4', audio: null },
+          { src: 'videos/end_4_2_07.mp4', audio: null },
+          { src: 'videos/end_4_2_08.mp4', audio: null },
+          { src: 'videos/end_4_2_09.mp4', audio: null },
+          { src: 'videos/end_4_2_10.mp4', audio: null },
+          { src: 'videos/end_4_2_11.mp4', audio: null },
+          { src: 'videos/end_4_2_12.mp4', audio: null },
+          { src: 'videos/end_4_2_13.mp4', audio: null },
+          { src: 'videos/end_4_2_14.mp4', audio: null }
+        ], 
+        choices: [
+          { text: 'Да, конечно отпущу тебя домой', next: 'end_4_2_1' },
+          { text: 'Нет, я сам отнесу пирожки', next: 'end_4_2_2' }
+        ],
+        title: 'Мишка, отпусти меня домой' 
+      }
+    };
+
+    // ============================================================
+    //  ОСНОВНОЙ ДВИЖОК (видео + навигация)
+    // ============================================================
+
+    let currentNodeKey = 'root';
+    let clipIndex = 0;
+    let skipRequested = false;
+    let floatingAudios = [];
+
+    const videoEl = document.getElementById('main-video');
+    const audioEl = document.getElementById('main-audio');
+    const loadingMsg = document.getElementById('loading-msg');
+    const skipBtn = document.getElementById('skip-btn');
+    const startScreen = document.getElementById('start-screen');
+    const choiceMenu = document.getElementById('choice-menu');
+    const endScreen = document.getElementById('end-screen');
+
+    function show(el) { el.style.display = 'flex'; }
+    function hide(el) { el.style.display = 'none'; }
+
+    function stopAllFloatingAudio() {
+      floatingAudios.forEach(a => {
+        a._stopped = true;
+        a.pause();
+        a.removeAttribute('src');
+        a.load();
+      });
+      floatingAudios = [];
+    }
+
+    const fsBtn = document.getElementById('fullscreen-btn');
+    function toggleFullscreen() {
+      const elem = document.documentElement;
+      if (!document.fullscreenElement) {
+        elem.requestFullscreen().catch(err => alert('Ошибка: ' + err.message));
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen();
+      }
+    }
+    fsBtn.addEventListener('click', toggleFullscreen);
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+      hide(startScreen);
+      skipRequested = false;
+      playNode(currentNodeKey);
+    });
+
+    document.getElementById('restart-btn').addEventListener('click', () => {
+      stopAllFloatingAudio();
+      if (mgActiveInstance) { mgActiveInstance.destroy(); mgActiveInstance = null; }
+      if (mgTimer) { clearInterval(mgTimer); mgTimer = null; }
+      currentNodeKey = 'root';
+      clipIndex = 0;
+      skipRequested = false;
+      hide(endScreen);
+      hide(choiceMenu);
+      hide(mgOverlay);
+      show(loadingMsg);
+      playNode('root');
+    });
+
+    skipBtn.addEventListener('click', () => {
+      skipRequested = true;
+      stopAllFloatingAudio();
+      finishCurrentClip();
+    });
+
+    function playNode(key) {
+      const node = TREE[key];
+      if (!node) return;
+      clipIndex = 0;
+      choiceMenu.innerHTML = '';
+      hide(endScreen);
+      hide(mgOverlay);
+      loadNextClip(node);
+    }
+
+    function loadNextClip(node) {
+      if (clipIndex >= node.videos.length) {
+        if (node.miniGame) {
+          startMiniGame(node);
+        } else if (node.choices && node.choices.length > 0) {
+          showChoiceMenu(node, null);
+        } else {
+          showEndScreen();
+        }
+        return;
+      }
+
+      const clip = node.videos[clipIndex];
+      skipRequested = false;
+      hide(skipBtn);
+      show(loadingMsg);
+
+      videoEl.src = clip.src;
+      audioEl.src = clip.audio || '';
+      const vol = typeof clip.audioVolume === 'number' ? clip.audioVolume : 1;
+      audioEl.volume = Math.max(0, Math.min(1, vol));
+      audioEl.muted = false;
+      videoEl.muted = true;
+
+      let videoReady = false, audioReady = false, hasError = false;
+
+      function checkReady() {
+        if ((videoReady || hasError) && skipRequested) { finishCurrentClip(); return; }
+        if (videoReady && audioReady) startPlayback();
+        else if (videoReady && !audioReady) startPlayback(false);
+      }
+
+      videoEl.addEventListener('loadeddata', () => { videoReady = true; checkReady(); }, { once: true });
+
+      if (clip.audio) {
+        audioEl.addEventListener('canplaythrough', () => { audioReady = true; checkReady(); }, { once: true });
+        audioEl.addEventListener('error', () => { hasError = true; checkReady(); }, { once: true });
+      } else { audioReady = true; checkReady(); }
+
+      setTimeout(() => { if (!videoReady && !skipRequested) show(skipBtn); }, 3000);
+    }
+
+    function startPlayback(withAudio) {
+      if (withAudio === undefined) withAudio = true;
+      hide(loadingMsg);
+      videoEl.play().catch(e => { console.error('Видео не запустилось', e); finishCurrentClip(); });
+      if (withAudio) {
+        const clip = TREE[currentNodeKey].videos[clipIndex];
+        if (clip.audio) audioEl.play().catch(e => console.warn('Аудио не запустилось', e));
+      }
+    }
+
+    function finishCurrentClip() {
+      videoEl.pause();
+      videoEl.currentTime = 0;
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      clipIndex++;
+      loadNextClip(TREE[currentNodeKey]);
+    }
+
+    videoEl.addEventListener('ended', () => {
+      if (skipRequested) return;
+      const clip = TREE[currentNodeKey].videos[clipIndex];
+
+      if (clip.audioToComplete && clip.audio && !audioEl.ended) {
+        const savedTime = audioEl.currentTime;
+        const vol = typeof clip.audioVolume === 'number' ? clip.audioVolume : 1;
+        const floatAudio = new Audio();
+        floatAudio.src = clip.audio;
+        floatAudio.volume = Math.max(0, Math.min(1, vol));
+        floatAudio._stopped = false;
+        floatAudio.addEventListener('canplay', () => {
+          if (floatAudio._stopped) return;
+          try { floatAudio.currentTime = savedTime; } catch (e) {}
+          floatAudio.play().catch(() => {});
+        }, { once: true });
+        floatAudio.addEventListener('ended', () => {
+          floatAudio.removeAttribute('src');
+          floatAudio.load();
+          floatingAudios = floatingAudios.filter(a => a !== floatAudio);
+        }, { once: true });
+        floatingAudios.push(floatAudio);
+      }
+
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      finishCurrentClip();
+    });
+
+    function showChoiceMenu(node, allowedIndex) {
+      choiceMenu.innerHTML = '';
+      node.choices.forEach((c, i) => {
+        if (allowedIndex !== null && allowedIndex !== i) return;
+        const btn = document.createElement('button');
+        btn.className = 'choice-btn';
+        btn.textContent = c.text;
+        btn.addEventListener('click', () => {
+          stopAllFloatingAudio();
+          audioEl.pause();
+          audioEl.currentTime = 0;
+          currentNodeKey = c.next;
+          hide(choiceMenu);
+          show(loadingMsg);
+          playNode(currentNodeKey);
+        });
+        choiceMenu.appendChild(btn);
+      });
+      show(choiceMenu);
+    }
+
+    function showEndScreen() {
+      stopAllFloatingAudio();
+      show(endScreen);
+    }
+  </script>
+</body>
+</html>
